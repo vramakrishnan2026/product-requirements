@@ -24,12 +24,38 @@
   .btn.danger{color:#b42318}
   .hidden{display:none!important}
   main{max-width:1320px;margin:0 auto;padding:20px}
-  /* login */
-  .login{max-width:360px;margin:12vh auto;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:28px}
-  .login h2{margin:0 0 4px;font-size:18px}
-  .login p{margin:0 0 18px;color:var(--muted)}
-  .login input{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:8px;margin-bottom:12px}
-  .err{color:#b42318;min-height:20px;font-size:13px}
+  /* sign in */
+  .auth{position:fixed;inset:0;z-index:20;overflow:auto;background:#f3f5f8;color:#14233b;font-size:15px;line-height:1.5;display:grid;grid-template-columns:minmax(340px,42%) 1fr}
+  .auth .side{background:#0a2f6b;color:#fff;padding:44px 48px;display:flex;flex-direction:column}
+  .auth .brand{display:flex;align-items:center;gap:12px;font-weight:600;font-size:16px}
+  .auth .brand svg{width:38px;height:38px;border:1px solid rgba(255,255,255,.35);border-radius:8px}
+  .auth .big{font-size:32px;line-height:1.2;font-weight:600;margin:auto 0 14px;max-width:11em}
+  .auth .side p{margin:0 0 auto;color:#c9d7ee;max-width:30em}
+  .auth .side small{color:#a9bcdd;font-size:13px}
+  .auth .main{display:flex;align-items:center;justify-content:center;padding:40px 24px}
+  .auth form{width:100%;max-width:392px}
+  .auth h2{font-size:24px;font-weight:600;margin:0 0 6px}
+  .auth .lead{color:#51617a;margin:0 0 24px}
+  .auth .fld{margin-bottom:18px}
+  .auth .fld .top{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px}
+  .auth label{font-weight:600;font-size:14px}
+  .auth input{width:100%;height:46px;padding:0 13px;border:1px solid #8492a8;border-radius:4px;background:#fff}
+  .auth input:focus{outline:3px solid #bcd3f5;border-color:#0b4ea2}
+  .auth .tip,.auth .note{font-size:13px;color:#51617a;margin:6px 0 0} .auth .note{margin-top:18px}
+  .auth .go,.auth .alt{width:100%;height:46px;border:0;border-radius:4px;background:#0b4ea2;color:#fff;font-weight:600;cursor:pointer}
+  .auth .go:disabled{opacity:.6} .auth .alt{background:#fff;color:#0b4ea2;border:1px solid #0b4ea2;margin-top:10px}
+  .auth .link{border:0;background:none;padding:0;color:#0b4ea2;font-size:14px;text-decoration:underline;cursor:pointer}
+  .auth button:focus-visible{outline:3px solid #7fa9e6;outline-offset:2px}
+  .auth .foot{margin-top:24px;padding-top:20px;border-top:1px solid #d6dde7;font-size:14px}
+  .auth .err{min-height:0;margin:0 0 12px;font-size:14px} .auth .err:empty{display:none}
+  .auth ul{list-style:none;margin:0 0 24px;padding:0;border:1px solid #d6dde7;border-radius:4px;background:#fff}
+  .auth li{padding:12px 14px} .auth li+li{border-top:1px solid #d6dde7}
+  @media(max-width:760px){.auth{grid-template-columns:1fr;grid-template-rows:auto 1fr}.auth .side{padding:18px 20px}.auth .big,.auth .side p,.auth .side small{display:none}.auth .main{align-items:flex-start;padding:32px 20px}}
+  /* people */
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px;margin-bottom:16px;max-width:760px}
+  .panel h2{font-size:16px;margin:0 0 4px} .panel p{margin:0 0 12px;color:var(--muted)}
+  .person{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line);flex-wrap:wrap} .person .g{flex:1;min-width:200px;overflow-wrap:anywhere}
+  .addp{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap} .addp input,.addp select{padding:8px 11px;border:1px solid var(--line);border-radius:8px;background:#fff} .addp input{flex:1;min-width:220px}
   /* list */
   .toolbar{display:flex;gap:10px;align-items:center;margin-bottom:14px}
   .toolbar input{flex:1;max-width:360px;padding:8px 11px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
@@ -110,20 +136,28 @@
   <h1>Product Spec Configurator</h1>
   <span class="pill">Phase 1 · POC</span>
   <span class="sp"></span>
+  <span class="saved" id="whoami"></span>
+  <button class="btn ghost hidden" id="btnTeam">Team</button>
   <button class="btn ghost hidden" id="btnLogout">Sign out</button>
 </header>
 
 <main>
-  <!-- Login -->
-  <div class="login hidden" id="viewLogin">
-    <h2>Sign in</h2>
-    <p>Enter the shared access password.</p>
-    <form id="loginForm">
-      <input type="password" id="pw" placeholder="Password" autocomplete="current-password" required>
-      <div class="err" id="loginErr"></div>
-      <button class="btn primary" style="width:100%">Continue</button>
-    </form>
+  <!-- Sign in -->
+  <div class="auth hidden" id="viewLogin">
+    <div class="side"><div class="brand"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="96" fill="#0B4EA2"/>
+<rect x="104" y="92" width="256" height="328" rx="30" fill="#fff"/>
+<rect x="176" y="66" width="112" height="54" rx="20" fill="#FFB52E"/>
+<g fill="none" stroke="#0B4EA2" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"><path d="M142 188l16 16 28-32M142 268l16 16 28-32"/><path d="M222 190h92M222 270h54M146 350h84"/></g>
+<circle cx="350" cy="350" r="104" fill="#0B4EA2"/><circle cx="350" cy="350" r="86" fill="#FFB52E"/>
+<g stroke="#0B4EA2" stroke-width="18" stroke-linecap="round"><path d="M302 334v32M326 312v76M350 324v52M374 304v92M398 334v32"/></g></svg><span>Product Spec Configurator</span></div>
+      <div class="big">Product specs, captured in conversation</div>
+      <p>Answer the interview in Claude or ChatGPT, then review the finished spec here.</p>
+      <small>Internal tool for the 75F product team · Created by Vinay Ramakrishnan</small></div>
+    <div class="main"><form id="authForm" novalidate></form></div>
   </div>
+
+  <!-- Team -->
+  <div class="hidden" id="viewTeam"><button class="btn" id="btnTeamBack" style="margin-bottom:14px">← All requirements</button><div class="panel" id="teamPanel"></div></div>
 
   <!-- List -->
   <div class="hidden" id="viewList">
@@ -148,11 +182,13 @@
         <option value="approved">Approved</option>
         <option value="archived">Archived</option>
       </select>
+      <button class="btn hidden" id="btnShare">Share</button>
       <button class="btn" id="btnCopyOneNote" title="Copies the full document with formatting; paste into a OneNote page">Copy for OneNote</button>
       <button class="btn ghost" id="btnExportMd" title="Markdown file: for AI chats or email">.md</button>
       <button class="btn ghost" id="btnExportJson">JSON</button>
       <button class="btn primary" id="btnSave">Save</button>
     </div>
+    <div class="panel hidden" id="sharePanel"></div>
     <div class="editor">
       <nav class="secnav" id="secnav"></nav>
       <div id="form"></div>
@@ -180,6 +216,8 @@
 /* ===================================================================== */
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const BOOT = {"signIn":false}; // filled in by the Worker
+let ME = null;
 let FAMILIES = [];
 let state = { id:null, data:{}, status:'draft', dirty:false, specs:[], open:new Set() };
 
@@ -187,15 +225,19 @@ function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('sh
 
 async function api(path, opts={}){
   const r = await fetch(path, { ...opts, headers:{'content-type':'application/json', ...(opts.headers||{})}, credentials:'same-origin' });
-  if (r.status === 401){ show('login'); throw new Error('unauthorized'); }
+  if (r.status === 401 && !['/api/login'].includes(path)){ startAuth(BOOT.signIn ? 'signin' : 'old'); throw new Error('unauthorized'); }
   const body = r.headers.get('content-type')?.includes('json') ? await r.json() : await r.text();
   if (!r.ok) throw new Error(body?.error || r.statusText);
   return body;
 }
 
 function show(view){
-  for (const v of ['Login','List','Edit']) $('#view'+v).classList.toggle('hidden', v.toLowerCase()!==view);
+  for (const v of ['Login','List','Edit','Team']) $('#view'+v).classList.toggle('hidden', v.toLowerCase()!==view);
   $('#btnLogout').classList.toggle('hidden', view==='login');
+  $('#btnTeam').classList.toggle('hidden', !ME?.admin);
+  $('#whoami').textContent = ME ? ME.name : '';
+  $('#btnShare').classList.toggle('hidden', !ME || !state.id);
+  if (view!=='edit') $('#sharePanel').classList.add('hidden');
 }
 
 /* ---------- options & visibility ---------- */
@@ -641,17 +683,96 @@ async function save(){
   $('#savedAt').textContent = 'Saved ' + fmtDate(r.spec.updated_at);
   history.replaceState(null,'', '#spec/'+state.id);
   toast('Saved');
+  $('#btnShare').classList.toggle('hidden', !ME);
 }
 
 /* ---------- wiring ---------- */
 const FIELD = Object.fromEntries(SECTIONS.flatMap(s => s.fields.map(f => [f.key, f])));
 
-$('#loginForm').onsubmit = async e => {
-  e.preventDefault(); $('#loginErr').textContent = '';
-  try { await api('/api/login', {method:'POST', body: JSON.stringify({password: $('#pw').value})}); $('#pw').value=''; boot(); }
-  catch(err){ $('#loginErr').textContent = err.message==='unauthorized' ? 'Wrong password' : err.message; show('login'); }
+/* ---------- sign in ---------- */
+const auth = { mode:'signin', email:'', reset:false };
+function fld(id, label, type, attrs = '', side = '', tip = ''){
+  return `<div class="fld"><div class="top"><label for="${id}">${label}</label>${side}</div><input id="${id}" type="${type}" ${attrs}>${tip?`<p class="tip">${tip}</p>`:''}</div>`;
+}
+const linkBtn = (to, text) => `<button type="button" class="link" data-to="${to}">${text}</button>`;
+function startAuth(mode, msg = ''){
+  auth.mode = mode; show('login');
+  const mail = `value="${esc(auth.email)}" autocomplete="username" inputmode="email" required`, err = `<div class="err" id="authErr" role="alert">${esc(msg)}</div>`;
+  const page = {
+    old: () => `<h2>Sign in</h2><p class="lead">Enter the shared access password.</p>${fld('pw','Password','password','autocomplete="current-password" required')}${err}<button class="go">Sign in</button>`,
+    signin: () => `<h2>Sign in</h2><p class="lead">${BOOT.connect?.app?`Sign in to connect ${esc(BOOT.connect.app)}.`:'Use your work email.'}</p>${fld('em','Work email','email',mail)}${fld('pw','Password','password','autocomplete="current-password" required',linkBtn('forgot','Forgot password?'))}${err}<button class="go">Sign in</button><div class="foot">First time here? ${linkBtn('join','Create an account')}</div>`,
+    join: () => `<h2>Create an account</h2><p class="lead">We’ll email you a 6-digit code to confirm it’s you.</p>${fld('em','Work email','email',mail,'','Your email must be on the approved team list.')}${err}<button class="go">Email me a code</button><div class="foot">Already have an account? ${linkBtn('signin','Sign in')}</div>`,
+    forgot: () => `<h2>Reset your password</h2><p class="lead">We’ll email you a 6-digit code to confirm it’s you.</p>${fld('em','Work email','email',mail)}${err}<button class="go">Email me a code</button><div class="foot">${linkBtn('signin','Back to sign in')}</div>`,
+    code: () => `<h2>Check your email</h2><p class="lead">If ${esc(auth.email)} is on the approved team list, a code is on its way. Check your spam folder too.</p>${fld('code','6-digit code','text','inputmode="numeric" autocomplete="one-time-code" maxlength="7" required',linkBtn('resend','Send a new code'))}${auth.reset?'':fld('nm','Full name','text','autocomplete="name" maxlength="80" required')}${fld('pw',auth.reset?'New password':'Create a password','password','autocomplete="new-password" required','','At least 10 characters')}${err}<button class="go">${auth.reset?'Save password':'Create account'}</button><p class="note">Choose a password just for this tool. Don’t use your Carrier network password.</p>`,
+    allow: () => `<h2>Connect ${esc(BOOT.connect.app)}</h2><p class="lead">Signed in as <b>${esc(ME.email)}</b></p><ul>${ME.admin?'<li>Read and edit every spec, because you’re an admin</li>':'<li>Read and edit the specs you own or that are shared with you</li>'}<li>Create specs and save your interview answers</li></ul>${err}<button class="go">Allow</button><button type="button" class="alt" data-to="deny">Cancel</button><div class="foot">Not you? ${linkBtn('switch','Use another account')}</div>`,
+    bad: () => `<h2>Can’t connect</h2><p class="lead">${esc(BOOT.connect.error)}</p>`,
+  }[mode];
+  $('#authForm').innerHTML = page();
+  const first = [...document.querySelectorAll('#authForm input')].find(i => !i.value); first?.focus();
+}
+const post = (path, body = {}) => api(path, { method:'POST', body: JSON.stringify(body) });
+async function answerConnect(allow){ location.href = (await post('/api/oauth/approve', { query: location.search.slice(1), allow })).redirect; }
+async function authStep(){
+  const m = auth.mode, v = id => $('#'+id)?.value ?? '';
+  if (v('em')) auth.email = v('em').trim();
+  if (m==='old'){ await post('/api/login', { password: v('pw') }); return boot(); }
+  if (m==='signin'){ await post('/api/login', { email: auth.email, password: v('pw') }); return boot(); }
+  if (m==='join' || m==='forgot'){ auth.reset = m==='forgot'; await post('/api/code', { email: auth.email }); return startAuth('code'); }
+  if (m==='code'){ await post('/api/verify', { email: auth.email, code: v('code'), name: v('nm'), password: v('pw') }); return boot(); }
+  if (m==='allow') return answerConnect(true);
+}
+async function guarded(fn){
+  const go = $('#authForm .go'); if (go) go.disabled = true;
+  try { await fn(); } catch(e){ const el = $('#authErr'); if (el && e.message!=='unauthorized') el.textContent = e.message; }
+  finally { if (go) go.disabled = false; }
+}
+$('#authForm').onsubmit = e => { e.preventDefault(); $('#authErr') && ($('#authErr').textContent = ''); guarded(authStep); };
+$('#authForm').onclick = e => {
+  const to = e.target.closest('[data-to]')?.dataset.to; if (!to) return;
+  if ($('#em')) auth.email = $('#em').value.trim();
+  if (to==='deny') return guarded(() => answerConnect(false));
+  if (to==='switch') return guarded(async () => { await post('/api/logout'); ME = null; auth.email = ''; startAuth('signin'); });
+  if (to==='resend') return guarded(async () => { await post('/api/code', { email: auth.email }); $('#authErr').textContent = ''; toast('New code sent'); });
+  startAuth(to);
 };
-$('#btnLogout').onclick = async () => { await fetch('/api/logout',{method:'POST'}); show('login'); };
+
+/* ---------- team and sharing ---------- */
+const personRow = (label, note, buttons) => `<div class="person"><span class="g">${label}${note?` <span class="saved">${note}</span>`:''}</span>${buttons}</div>`;
+async function loadTeam(){
+  const { team } = await api('/api/team'); show('team');
+  $('#teamPanel').innerHTML = `<h2>Approved team list</h2><p>Only these people can create an account and sign in. Removing someone signs them out at once.</p>
+    ${team.map(t => personRow(esc(t.name ? `${t.name} (${t.email})` : t.email), [t.role==='admin'?'Admin':'', t.name?'':'No account yet'].filter(Boolean).join(' · '),
+      t.fixed ? '' : `<button class="btn" data-role="${t.role==='admin'?'member':'admin'}" data-mail="${esc(t.email)}">${t.role==='admin'?'Remove admin':'Make admin'}</button><button class="btn danger" data-del="1" data-mail="${esc(t.email)}">Remove</button>`)).join('')}
+    <form class="addp"><input type="email" id="teamMail" placeholder="name@carrier.com" aria-label="Work email" required><button class="btn primary">Add person</button></form><div class="err" id="teamErr" role="alert"></div>`;
+}
+async function teamChange(body){ try { await post('/api/team', body); await loadTeam(); } catch(e){ $('#teamErr') && ($('#teamErr').textContent = e.message); } }
+$('#teamPanel').onsubmit = e => { e.preventDefault(); teamChange({ email: $('#teamMail').value }); };
+$('#teamPanel').onclick = e => {
+  const b = e.target.closest('[data-mail]'); if (!b) return;
+  if (b.dataset.del){ if (window.confirm(`Remove ${b.dataset.mail}? They’ll be signed out everywhere.`)) teamChange({ email: b.dataset.mail, remove: true }); }
+  else teamChange({ email: b.dataset.mail, role: b.dataset.role });
+};
+$('#btnTeam').onclick = () => { if (state.dirty && !confirmLeave()) return; state.dirty = false; loadTeam().catch(e => toast(e.message)); };
+$('#btnTeamBack').onclick = () => { history.replaceState(null,'','#'); loadList(); };
+async function drawShare(body){
+  const path = `/api/specs/${encodeURIComponent(state.id)}/people`;
+  const p = body ? await post(path, body) : await api(path), { team } = await api('/api/team');
+  const name = m => { const t = team.find(x => x.email===m); return esc(t?.name ? `${t.name} (${m})` : m); };
+  const free = team.filter(t => t.email!==p.owner && !p.people.includes(t.email));
+  $('#sharePanel').innerHTML = `<h2>Who can open and edit this spec</h2><p>Admins can always open it.</p>
+    ${personRow(p.owner ? name(p.owner) : 'No owner yet', p.owner ? 'Owner' : 'Only admins can see it', '')}
+    ${p.people.map(m => personRow(name(m), '', p.mayShare ? `<button class="btn" data-share="owner" data-mail="${esc(m)}">Make owner</button><button class="btn" data-share="remove" data-mail="${esc(m)}">Remove</button>` : '')).join('')}
+    ${p.mayShare && free.length ? `<form class="addp"><select id="shareMail" aria-label="Person">${free.map(t => `<option value="${esc(t.email)}">${name(t.email)}</option>`).join('')}</select><button class="btn primary">Share</button>${p.owner?'':'<button type="button" class="btn" data-share="own">Make owner</button>'}</form>` : ''}<div class="err" id="shareErr" role="alert"></div>`;
+  $('#sharePanel').classList.remove('hidden');
+}
+const tryShare = body => drawShare(body).catch(e => { $('#shareErr') ? $('#shareErr').textContent = e.message : toast(e.message); });
+$('#btnShare').onclick = () => $('#sharePanel').classList.contains('hidden') ? tryShare() : $('#sharePanel').classList.add('hidden');
+$('#sharePanel').onsubmit = e => { e.preventDefault(); tryShare({ email: $('#shareMail').value }); };
+$('#sharePanel').onclick = e => {
+  const b = e.target.closest('[data-share]'); if (!b) return;
+  tryShare({ email: b.dataset.mail || $('#shareMail').value, ...(b.dataset.share==='remove' ? { remove:true } : { owner:true }) });
+};
+$('#btnLogout').onclick = async () => { await post('/api/logout').catch(()=>{}); ME = null; state.dirty = false; startAuth(BOOT.signIn ? 'signin' : 'old'); };
 $('#btnNew').onclick = () => openSpec(null);
 $('#btnBack').onclick = () => { if (state.dirty && !confirmLeave()) return; history.replaceState(null,'','#'); loadList(); };
 $('#btnSave').onclick = () => save().catch(e => toast('Save failed: '+e.message));
@@ -667,7 +788,13 @@ window.addEventListener('beforeunload', e => { if (state.dirty){ e.preventDefaul
 document.addEventListener('keydown', e => { if ((e.ctrlKey||e.metaKey) && e.key==='s' && !$('#viewEdit').classList.contains('hidden')){ e.preventDefault(); $('#btnSave').click(); } });
 
 async function boot(){
+  if (BOOT.connect?.error) return startAuth('bad');
   try {
+    if (BOOT.signIn){
+      ME = (await api('/api/me')).user;
+      if (!ME) return startAuth('signin');
+      if (BOOT.connect) return startAuth('allow');
+    }
     FAMILIES = (await api('/api/families')).families;
     const m = location.hash.match(/^#spec\/(.+)$/);
     if (m) await openSpec(decodeURIComponent(m[1]));

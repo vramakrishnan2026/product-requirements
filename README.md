@@ -91,3 +91,18 @@ If the upload is rejected, open the **Skills** tab and create a skill from `chat
 ChatGPT asks before running write actions; approve `save_spec` (you can choose to always allow).
 
 Later: replace the URL token with OAuth (Carrier Microsoft sign-in).
+
+---
+
+## Personal sign-in (src/auth.js)
+
+Off until **both** secrets below exist on the Worker; until then the shared password and the `/mcp/<MCP_TOKEN>` address work as before.
+
+| Secret | Value |
+|---|---|
+| `RESEND_API_KEY` | A Resend key with *Sending access* for `mail.goarena.in` |
+| `ADMIN_EMAILS` | Work emails of the permanent admins, separated by commas |
+
+Once on: people on the approved team list (**Team** button, admins only) create an account with an emailed code, each spec belongs to whoever started it, and owners use **Share**. Specs saved earlier have no owner, so only admins see them until someone is made owner.
+In Claude and ChatGPT, use `https://<your-worker>.workers.dev/mcp` with OAuth; no token in the address. When everyone has reconnected, delete `MCP_TOKEN` to switch off the old address.
+To turn sign-in off again, delete `RESEND_API_KEY`.

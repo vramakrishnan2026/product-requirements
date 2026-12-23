@@ -3,7 +3,9 @@
 //   DB               D1 database (product-spec-db)
 //   ACCESS_PASSWORD  secret: the shared password
 //   SESSION_SECRET   secret (optional but recommended): random string used to sign login cookies
-//   MCP_TOKEN        secret (optional): enables the ChatGPT/Claude MCP endpoint at /mcp/<MCP_TOKEN>
+//   MCP_TOKEN        secret (optional): enables the old token address /mcp/<MCP_TOKEN>. Delete it once everyone signs in.
+//   RESEND_API_KEY   secret: sends sign-in codes  } both set = personal sign-in is on (src/auth.js)
+//   ADMIN_EMAILS     secret: permanent admins     }
 //
 // The page HTML is injected at build time (see build.mjs) as HTML below.
 
@@ -13,6 +15,8 @@ let schemaReady = null; // creates tables on first request (safe to repeat)
 
 // ---- shared form definition (src/form.js, inlined at build) ----
 /*__FORM__*/
+
+/*__AUTH__*/
 
 
 const COOKIE = 'psc_session';
@@ -24,6 +28,7 @@ export default {
     try {
       return await route(req, env);
     } catch (err) {
+      if (err instanceof HttpError) return json({ error: err.message }, err.status);
       console.error(err);
       return json({ error: 'Server error: ' + (err.message || err) }, 500);
     }
@@ -35,25 +40,40 @@ async function route(req, env) {
   const path = url.pathname;
   const method = req.method;
 
-  if (path.startsWith('/.well-known/')) return json({ error: 'Not found' }, 404); // no OAuth discovery: token-in-URL auth
+  const on = authOn(env);
+  if (path.startsWith('/.well-known/')) return on ? wellKnown(url) : json({ error: 'Not found' }, 404);
+  if (on && method === 'POST' && (path === '/register' || path === '/token')) {
+    await ready(env);
+    return path === '/register' ? registerClient(req, env) : tokenEndpoint(req, env, url);
+  }
 
   if (path === '/mcp' || path.startsWith('/mcp/')) {
     if (!env.DB) return json({ error: 'D1 binding "DB" is not set' }, 500);
-    schemaReady ??= ensureSchema(env).catch(e => { schemaReady = null; throw e; });
-    await schemaReady;
+    await ready(env);
     return handleMcp(req, env, url);
   }
 
   if (!path.startsWith('/api/')) {
-    return new Response(HTML, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', ...securityHeaders() } });
+    let connect = null;
+    if (on && path === '/authorize') { await ready(env); const r = await checkAuthorize(env, url.searchParams, url); connect = r.error ? { error: r.error } : { app: r.app }; }
+    const boot = JSON.stringify({ signIn: on, connect }).replace(/</g, '\\u003c');
+    return new Response(HTML.replace('{"signIn":false}', () => boot), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', ...securityHeaders() } });
   }
 
-  if (!env.ACCESS_PASSWORD) return json({ error: 'ACCESS_PASSWORD secret is not set on this Worker' }, 500);
+  if (!on && !env.ACCESS_PASSWORD) return json({ error: 'ACCESS_PASSWORD secret is not set on this Worker' }, 500);
   if (!env.DB) return json({ error: 'D1 binding "DB" is not set on this Worker' }, 500);
-  schemaReady ??= ensureSchema(env).catch(e => { schemaReady = null; throw e; });
-  await schemaReady;
+  await ready(env);
 
   // ---- auth ----
+  let who = { all: true };
+  if (on) {
+    // the browser sends Origin on every change; anything from another site is refused
+    if (method !== 'GET' && req.headers.get('origin') !== url.origin) return json({ error: 'Request blocked' }, 403);
+    who = await userFor(env, cookieOf(req), 'web');
+    const r = await accountApi(req.clone(), env, url, who);
+    if (r) return r;
+  } else {
+  if (path === '/api/me') return json({ user: null });
   if (path === '/api/login' && method === 'POST') {
     const { password } = await req.json().catch(() => ({}));
     if (!(await safeEqual(String(password || ''), env.ACCESS_PASSWORD, env))) {
@@ -68,6 +88,7 @@ async function route(req, env) {
     return json({ ok: true }, 200, { 'set-cookie': cookie('', 0, url) });
   }
   if (!(await authed(req, env))) return json({ error: 'unauthorized' }, 401);
+  }
 
   // ---- data ----
   if (path === '/api/families' && method === 'GET') {
@@ -77,21 +98,21 @@ async function route(req, env) {
 
   if (path === '/api/specs' && method === 'GET') {
     const { results } = await env.DB.prepare(
-      'SELECT id, title, product_type, product_family, status, requested_by, created_at, updated_at FROM specs ORDER BY updated_at DESC LIMIT 500'
-    ).all();
+      `SELECT id, title, product_type, product_family, status, requested_by, owner, created_at, updated_at FROM specs WHERE ${specScope(who).sql} ORDER BY updated_at DESC LIMIT 500`
+    ).bind(...specScope(who).args).all();
     return json({ specs: results });
   }
 
   if (path === '/api/specs' && method === 'POST') {
     const body = await readSpecBody(req);
     if (body.error) return json(body, 400);
-    return json({ spec: await saveSpec(env, null, body.data, body.status) }, 201);
+    return json({ spec: await saveSpec(env, null, body.data, body.status, null, who.email) }, 201);
   }
 
   const m = path.match(/^\/api\/specs\/([\w-]+)(\/history)?$/);
   if (m) {
     const id = m[1];
-    const existing = await env.DB.prepare('SELECT id, data, status FROM specs WHERE id = ?').bind(id).first();
+    const existing = await findSpec(env, who, id);
     if (!existing) return json({ error: 'Not found' }, 404);
 
     if (m[2] && method === 'GET') {
@@ -107,7 +128,9 @@ async function route(req, env) {
     }
 
     if (method === 'DELETE') {
+      if (!who.all && !who.admin && existing.owner !== who.email) return json({ error: 'Only the owner or an admin can delete this' }, 403);
       await env.DB.batch([
+        env.DB.prepare('DELETE FROM spec_access WHERE spec_id = ?').bind(id),
         env.DB.prepare('DELETE FROM spec_values WHERE spec_id = ?').bind(id),
         env.DB.prepare('DELETE FROM spec_history WHERE spec_id = ?').bind(id),
         env.DB.prepare('DELETE FROM specs WHERE id = ?').bind(id),
@@ -120,13 +143,13 @@ async function route(req, env) {
 }
 
 // ---------------- saving (shared by the page and MCP) ----------------
-async function saveSpec(env, id, data, status, existing) {
+async function saveSpec(env, id, data, status, existing, owner = null) {
   const row = specColumns({ data, status });
   if (!id) {
     id = newId();
     await env.DB.batch([
-      env.DB.prepare('INSERT INTO specs (id, title, product_type, product_family, status, requested_by, data) VALUES (?,?,?,?,?,?,?)')
-        .bind(id, row.title, row.product_type, row.product_family, row.status, row.requested_by, row.data),
+      env.DB.prepare('INSERT INTO specs (id, title, product_type, product_family, status, requested_by, data, owner) VALUES (?,?,?,?,?,?,?,?)')
+        .bind(id, row.title, row.product_type, row.product_family, row.status, row.requested_by, row.data, owner),
       ...flattenStatements(env, id, data),
     ]);
   } else {
@@ -188,9 +211,17 @@ const TOOLS = [
 ];
 
 async function handleMcp(req, env, url) {
-  const token = url.pathname.slice(5);
-  if (!env.MCP_TOKEN) return json({ error: 'MCP is not enabled: set the MCP_TOKEN secret on this Worker' }, 503);
-  if (!(await safeEqual(token, env.MCP_TOKEN, env))) return json({ error: 'Not found' }, 404);
+  const token = url.pathname.slice(5).replace(/\/$/, '');
+  let who;
+  if (authOn(env) && !token) {
+    const bearer = (req.headers.get('authorization') || '').match(/^Bearer\s+([\w-]+)$/i)?.[1];
+    who = await userFor(env, bearer, 'access');
+    if (!who) return json({ error: 'Sign in to use this' }, 401, { 'www-authenticate': `Bearer ${bearer ? 'error="invalid_token", ' : ''}resource_metadata="${url.origin}/.well-known/oauth-protected-resource/mcp", scope="specs"` });
+  } else {
+    if (!env.MCP_TOKEN) return json({ error: 'MCP is not enabled: set the MCP_TOKEN secret on this Worker' }, authOn(env) ? 404 : 503);
+    if (!(await safeEqual(token, env.MCP_TOKEN, env))) return json({ error: 'Not found' }, 404);
+    who = authOn(env) ? { legacy: true } : { all: true };
+  }
   if (req.method === 'GET' && !(req.headers.get('accept') || '').includes('text/event-stream')) {
     // Opening the URL in a browser: quick health check
     return json({ ok: true, mcp: 'ready', server: 'product-spec-configurator', tools: TOOLS.map(t => t.name) });
@@ -201,14 +232,14 @@ async function handleMcp(req, env, url) {
   const msg = await req.json().catch(() => null);
   if (!msg) return json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, 400);
   if (Array.isArray(msg)) {
-    const out = (await Promise.all(msg.map(m => mcpMessage(m, env, url)))).filter(Boolean);
+    const out = (await Promise.all(msg.map(m => mcpMessage(m, env, url, who)))).filter(Boolean);
     return out.length ? json(out) : new Response(null, { status: 202 });
   }
-  const res = await mcpMessage(msg, env, url);
+  const res = await mcpMessage(msg, env, url, who);
   return res ? json(res) : new Response(null, { status: 202 });
 }
 
-async function mcpMessage(msg, env, url) {
+async function mcpMessage(msg, env, url, who) {
   const { id, method, params = {} } = msg || {};
   const isNotification = id === undefined || id === null;
   const ok = result => isNotification ? null : { jsonrpc: '2.0', id, result };
@@ -224,7 +255,7 @@ async function mcpMessage(msg, env, url) {
       case 'ping': return ok({});
       case 'tools/list': return ok({ tools: TOOLS });
       case 'tools/call': {
-        const r = await callTool(params.name, params.arguments || {}, env, url);
+        const r = await callTool(params.name, params.arguments || {}, env, url, who);
         return ok({ content: [{ type: 'text', text: JSON.stringify(r.data) }], structuredContent: r.data, isError: !!r.isError });
       }
       default:
@@ -350,7 +381,7 @@ const HOW_TO = `This form adapts to the product, and you control its sections.
 - Working from a document: list its facts, put each in a library field or an extra field, then ask about gaps and conflicts one at a time. If leftovers need a new section, propose it first.
 - Finish by checking the "sections" returned by save_spec: would a reader who knows nothing about this product find each fact where they expect it?`;
 
-async function callTool(name, args, env, url) {
+async function callTool(name, args, env, url, who) {
   const base = `${url.origin}/`;
   if (name === 'get_spec_form') {
     const fams = await familyOptions(env);
@@ -373,11 +404,11 @@ async function callTool(name, args, env, url) {
   if (name === 'list_specs') {
     const q = `%${String(args.search || '').toLowerCase()}%`;
     const { results } = await env.DB.prepare(
-      `SELECT id, title, status, requested_by, updated_at FROM specs WHERE lower(title) LIKE ? OR lower(coalesce(requested_by,'')) LIKE ? ORDER BY updated_at DESC LIMIT 50`).bind(q, q).all();
+      `SELECT id, title, status, requested_by, updated_at FROM specs WHERE (lower(title) LIKE ? OR lower(coalesce(requested_by,'')) LIKE ?) AND ${specScope(who).sql} ORDER BY updated_at DESC LIMIT 50`).bind(q, q, ...specScope(who).args).all();
     return { data: { specs: results.map(r => ({ ...r, link: `${base}#spec/${r.id}` })) } };
   }
   if (name === 'get_spec') {
-    const s = await getSpec(env, String(args.id || ''));
+    const s = await findSpec(env, who, String(args.id || '')) && await getSpec(env, String(args.id));
     if (!s) return { isError: true, data: { error: 'No requirement with that id. Use list_specs.' } };
     return { data: { id: s.id, title: s.title, status: s.status, updated_at: s.updated_at, sections: sectionView(s.data), cleanup_needed: cleanupHint(s.data), answers: s.data, link: `${base}#spec/${s.id}` } };
   }
@@ -386,7 +417,7 @@ async function callTool(name, args, env, url) {
     if (!answers) return { isError: true, data: { error: 'answers must be an object of field key -> value' } };
     let existing = null, data = {};
     if (args.id) {
-      existing = await env.DB.prepare('SELECT id, data, status FROM specs WHERE id = ?').bind(String(args.id)).first();
+      existing = await findSpec(env, who, String(args.id));
       if (!existing) return { isError: true, data: { error: 'No requirement with that id. Omit id to create a new one.' } };
       if (args.merge !== false) data = JSON.parse(existing.data);
     }
@@ -409,7 +440,7 @@ async function callTool(name, args, env, url) {
     for (const k of Object.keys(data)) if (!FIELDS[k] || !fieldVisible(FIELDS[k], data)) { dropped.push(k); delete data[k]; }
     if (!data['overview.title']) return { isError: true, data: { error: 'overview.title is required before the first save', rejected } };
     const status = STATUSES.includes(args.status) ? args.status : (existing?.status || 'draft');
-    const s = await saveSpec(env, existing?.id || null, data, status, existing);
+    const s = await saveSpec(env, existing?.id || null, data, status, existing, who.email);
     const inUse = specSections(data);
     const unanswered = inUse.filter(x => x.def && !x.def.profile && !x.def.phase && x.key !== 'notes').flatMap(x => x.def.fields.filter(f => !f.hidden && !f.legacy && fieldVisible(f, data) && !(f.key in data)).map(f => f.key));
     return { data: { id: s.id, title: s.title, status: s.status, saved_answers: Object.keys(data).length,
@@ -425,8 +456,10 @@ async function callTool(name, args, env, url) {
 async function ensureSchema(env) {
   const stmts = SCHEMA.split('\n').filter(l => !l.trim().startsWith('--')).join('\n')
     .split(';').map(x => x.trim()).filter(Boolean);
-  await env.DB.batch(stmts.map(sql => env.DB.prepare(sql)));
+  await env.DB.batch([...stmts, ...AUTH_SCHEMA].map(sql => env.DB.prepare(sql)));
+  for (const sql of AUTH_MIGRATIONS) await env.DB.prepare(sql).run().catch(e => { if (!/duplicate column/i.test(String(e?.message))) throw e; });
 }
+function ready(env) { return schemaReady ??= ensureSchema(env).catch(e => { schemaReady = null; throw e; }); }
 
 const STATUSES = ['draft', 'submitted', 'in_review', 'approved', 'archived'];
 
@@ -509,7 +542,7 @@ function cookie(value, maxAge, url) {
 
 async function hmacKey(env) {
   // Changing the password (or SESSION_SECRET) signs everyone out.
-  const secret = `${env.SESSION_SECRET || ''}::${env.ACCESS_PASSWORD}`;
+  const secret = `${env.SESSION_SECRET || ''}::${env.ACCESS_PASSWORD || ''}`;
   return crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
 }
 async function sign(msg, env) {
