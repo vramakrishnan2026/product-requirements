@@ -1,0 +1,14 @@
+{
+  "name": "product-spec-interviewer",
+  "version": "1.0.0",
+  "description": "Capture a new building-automation product requirement by conversation, typed or by voice, and save it to the Product Spec Configurator. Includes the connection to the form; each person signs in with their own work email.",
+  "author": {
+    "name": "Vinay Ramakrishnan"
+  },
+  "keywords": [
+    "product requirements",
+    "spec",
+    "interview",
+    "hvac"
+  ]
+}

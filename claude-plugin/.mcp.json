@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "product-spec-configurator": {
+      "type": "http",
+      "url": "https://product-requirements.75fproduct.workers.dev/mcp"
+    }
+  }
+}
