@@ -200,6 +200,7 @@ function cond(c, d){
   if ('eq' in c) return v === c.eq;
   if ('in' in c) return c.in.includes(v);
   if ('has' in c) return Array.isArray(v) && v.includes(c.has);
+  if ('lacks' in c) return !(Array.isArray(v) && v.includes(c.lacks));
   if ('gt' in c) return Number(v) > c.gt;
   return true;
 }
@@ -450,6 +451,7 @@ function buildDoc(){
       if (!(f.key in d)) continue;
       const v = d[f.key];
       if (f.type==='features') v.forEach(r => lines.push(`${r.name} — ${({required:'Required',nice:'Nice to have',no:'Not needed',tbd:'TBD'})[r.need]}${r.notes?` (${r.notes})`:''}`));
+      else if (typeof v === 'string' && v.trim().includes('\n')) lines.push({ label: f.label, items: v.split('\n').map(x => x.replace(/^\s*[•*-]\s+/, '').trim()).filter(Boolean) });
       else lines.push(`${f.label}${f.unit?` (${f.unit})`:''}: ${['text','textarea','date','number'].includes(f.type) ? v : label(f.key, v)}`);
     }
     if (lines.length){ h(2, s.title); ul(lines); }
@@ -461,7 +463,7 @@ function toMarkdown(){
     if (b.h) return `${'#'.repeat(b.h)} ${b.text}`;
     if (b.change) return `> **Change:** ${b.change}`;
     if (b.p) return b.em ? `*${b.p}*` : b.p;
-    if (b.ul) return b.ul.map(x => `- ${x}`).join('\n');
+    if (b.ul) return b.ul.map(x => x.items ? [`- ${x.label}:`, ...x.items.map(i => `  - ${i}`)].join('\n') : `- ${x}`).join('\n');
     if (b.table) return [`| ${b.table.head.join(' | ')} |`, `|${b.table.head.map(()=>'---').join('|')}|`, ...b.table.rows.map(r => `| ${r.map(c=>String(c).replace(/\|/g,'\\|')).join(' | ')} |`)].join('\n');
   }).join('\n\n') + '\n';
 }
@@ -471,7 +473,7 @@ function toHTML(){
     if (b.h) return `<h${b.h}>${esc(b.text)}</h${b.h}>`;
     if (b.change) return `<p style="background:#fff4e0;padding:4px 8px"><b>Change:</b> ${esc(b.change)}</p>`;
     if (b.p) return b.em ? `<p><i>${esc(b.p)}</i></p>` : `<p>${esc(b.p).replace(/\n/g,'<br>')}</p>`;
-    if (b.ul) return `<ul>${b.ul.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`;
+    if (b.ul) return `<ul>${b.ul.map(x => x.items ? `<li>${esc(x.label)}:<ul>${x.items.map(i=>`<li>${esc(i)}</li>`).join('')}</ul></li>` : `<li>${esc(x)}</li>`).join('')}</ul>`;
     if (b.table) return `<table style="border-collapse:collapse"><tr>${b.table.head.map(c=>`<th style="${td}background:#eef1f5;text-align:left">${esc(c)}</th>`).join('')}</tr>${b.table.rows.map(r=>`<tr>${r.map(c=>`<td style="${td}">${esc(c)}</td>`).join('')}</tr>`).join('')}</table>`;
   }).join('\n');
   return `<div style="font-family:Calibri,Segoe UI,sans-serif;font-size:11pt">${body}</div>`;

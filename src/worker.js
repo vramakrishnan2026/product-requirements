@@ -155,8 +155,9 @@ Workflow:
 6. Map spoken answers to the exact option values from get_spec_form. If an answer is ambiguous or doesn't fit (e.g. a thermostat described as a sensor, conflicting numbers), ask a clarifying question; never guess.
 7. Save progress with save_spec after each section (merge=true), so nothing is lost if the call drops. The first save needs overview.title.
 8. When a profile with its own section is selected (e.g. 2-pipe or 4-pipe FCU), call get_profile. Walk through it group by group: give a one-line summary of the group's features and ask "standard, or anything to change or drop?". Record only exceptions: prof.<profile>.<feature> = chg with prof.<profile>.<feature>.notes, or = no. Unanswered features count as Standard. Mention "to confirm" items only if the user asks.
-9. Features that are not in the form go into feat.custom as {name, need: required|nice|no|tbd, notes}.
-10. At the end, read back a short summary, ask for corrections, set status to "submitted" if the user agrees, and give them the page link returned by save_spec.`;
+9. Put every requirement in its own field. Requirements with no field go into feat.custom as {name, need: required|nice|no|tbd, notes}, one row each. notes.open holds only undecided questions, one per line; proposed parts, architecture and estimates go in notes.proposed. Never paste a whole source document into one field. Work from a document the same way: map it field by field, then ask only about gaps and conflicts.
+10. If save_spec returns rejected answers, fix and save them again; over-long text is rejected, not shortened. Before finishing, go through its unanswered list and ask the follow-ups for everything selected (protocols, ports and uses of each interface, battery, mounting).
+11. At the end, read back a short summary, ask for corrections, set status to "submitted" if the user agrees, and give them the page link returned by save_spec.`;
 
 const TOOLS = [
   { name: 'get_spec_form',
@@ -247,6 +248,7 @@ function condOk(c, d) {
   if ('eq' in c) return v === c.eq;
   if ('in' in c) return c.in.includes(v);
   if ('has' in c) return Array.isArray(v) && v.includes(c.has);
+  if ('lacks' in c) return !(Array.isArray(v) && v.includes(c.lacks));
   if ('gt' in c) return Number(v) > c.gt;
   return true;
 }
@@ -256,15 +258,18 @@ function describeCond(c) {
   if ('eq' in c) return `${c.k} = ${c.eq}`;
   if ('in' in c) return `${c.k} in [${c.in.join(', ')}]`;
   if ('has' in c) return `${c.k} includes ${c.has}`;
+  if ('lacks' in c) return `${c.k} does not include ${c.lacks}`;
   if ('gt' in c) return `${c.k} > ${c.gt}`;
   return '';
 }
 
+const MAX_TEXT = 5000; // longer answers are rejected with a reason, never cut
 function checkValue(f, v, fams) {
   const allowed = optionsOf(f, fams).map(o => o.v);
   switch (f.type) {
     case 'text': case 'textarea': case 'date':
-      return typeof v === 'string' ? { v: v.slice(0, 5000) } : { err: 'expected a string' };
+      if (typeof v !== 'string') return { err: 'expected a string' };
+      return v.length > MAX_TEXT ? { err: `too long: ${v.length} characters, limit ${MAX_TEXT}. Not saved. Move requirements to their own fields or feat.custom, or shorten it` } : { v };
     case 'number': {
       const n = typeof v === 'string' ? Number(v) : v;
       return typeof n === 'number' && isFinite(n) && n >= 0 ? { v: n } : { err: 'expected a number >= 0' };
@@ -282,8 +287,10 @@ function checkValue(f, v, fams) {
     }
     case 'features': {
       if (!Array.isArray(v)) return { err: 'expected an array of {name, need, notes}' };
+      const long = v.find(r => r && (String(r.name || '').trim().length > 200 || String(r.notes || '').length > 1000));
+      if (long) return { err: `feature "${String(long.name).slice(0, 60)}" is too long (name limit 200, notes limit 1000 characters). Not saved` };
       const rows = v.filter(r => r && typeof r.name === 'string' && r.name.trim()).map(r => ({
-        name: r.name.trim().slice(0, 200), need: ['required', 'nice', 'no', 'tbd'].includes(r.need) ? r.need : 'tbd', notes: String(r.notes || '').slice(0, 1000) }));
+        name: r.name.trim(), need: ['required', 'nice', 'no', 'tbd'].includes(r.need) ? r.need : 'tbd', notes: String(r.notes || '') }));
       return { v: rows };
     }
   }
