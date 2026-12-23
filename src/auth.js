@@ -93,7 +93,7 @@ async function accountApi(req, env, url, me) {
     if (pw.length > 200) throw new HttpError(400, 'That password is too long.');
     // counts the try before checking, so parallel guesses can't get extra tries
     const o = await db.prepare('UPDATE otps SET attempts = attempts + 1 WHERE email = ? AND expires_at > ? AND attempts < 5 RETURNING code_hash').bind(email, now).first();
-    if (!o) throw new HttpError(400, 'That code has expired. Ask for a new one.');
+    if (!o) throw new HttpError(400, 'That code has expired or was already used. If you just chose a password, go to Sign in and use it. Otherwise ask for a new code.');
     if (!sameText(await sha(`${email}:${code}`), o.code_hash) || !(await teamRole(env, email))) throw new HttpError(400, 'That code isn’t right. Check the email, or ask for a new one.');
     const user = await db.prepare('SELECT name FROM users WHERE email = ?').bind(email).first();
     if (!user && name.length < 2) throw new HttpError(400, 'Enter your full name.');
