@@ -447,9 +447,12 @@ function buildDoc(){
       continue;
     }
     const lines = [];
+    const counts = s.fields.filter(f => f.unit === 'qty');
+    if (counts.length && counts.every(f => d[f.key] === 0)) lines.push('Field I/O: None');
     for (const f of s.fields){
       if (!(f.key in d)) continue;
       const v = d[f.key];
+      if (f.unit === 'qty' && v === 0) continue; // zero counts are noise in the document
       if (f.type==='features') v.forEach(r => lines.push(`${r.name} — ${({required:'Required',nice:'Nice to have',no:'Not needed',tbd:'TBD'})[r.need]}${r.notes?` (${r.notes})`:''}`));
       else if (typeof v === 'string' && v.trim().includes('\n')) lines.push({ label: f.label, items: v.split('\n').map(x => x.replace(/^\s*[•*-]\s+/, '').trim()).filter(Boolean) });
       else lines.push(`${f.label}${f.unit?` (${f.unit})`:''}: ${['text','textarea','date','number'].includes(f.type) ? v : label(f.key, v)}`);

@@ -27,7 +27,7 @@ const SECTIONS = [
       hint:'What the product is and controls; key capabilities and I/O in a sentence or two; supported equipment / configurations; typical applications.' },
   ]},
 
-  { id:'io', title:'Hardware I/O', desc:'Counts per device. Leave 0 if not needed.', fields:[
+  { id:'io', title:'Hardware I/O & power', desc:'Counts per device. Enter 0 if not needed; zeros are left out of the export.', fields:[
     { key:'io.relays', label:'Relay outputs', type:'number', unit:'qty' },
     { key:'io.relay_rating', label:'Relay rating', type:'text', hint:'e.g. 2 A @ 24 VAC', showIf:{k:'io.relays', gt:0} },
     { key:'io.analog_outputs', label:'Analog outputs', type:'number', unit:'qty' },
