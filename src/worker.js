@@ -150,13 +150,13 @@ Workflow:
 1. Call get_spec_form first. It lists every question (key, label, type, allowed option values, and showIf conditions). Ask only questions whose showIf conditions are met by answers so far.
 2. Ask whether to start a new requirement or continue one (list_specs / get_spec).
 3. Why and What come right after the overview: ask open questions (why is this needed, for whom, what exists today, markets; what will the product do, for which equipment and applications), then read back a short Why and What in the user's own words and save them as why.text and what.text after they confirm.
-4. Go section by section in form order. Ask one short question at a time (this often runs in voice). For multi-selects, read out the options briefly. Accept "skip", "not sure" (use tbd where allowed) and move on.
+4. The form adapts to the product and you control its sections: follow how_to in the get_spec_form result. After Overview, Why and What, use only the library sections that fit, add fields and new sections where something is missing, and set the order. Ask one short question at a time (this often runs in voice). Accept "skip" and "not sure" and move on, or offer to ask engineering.
 5. Follow branches: e.g. RS-485 selected -> ask its protocols; Modbus RTU -> ask role; display other than none/LED -> ask size and orientation; reuse plastics = yes -> ask which family, no/tbd -> ask for an enclosure description.
 6. Map spoken answers to the exact option values from get_spec_form. If an answer is ambiguous or doesn't fit (e.g. a thermostat described as a sensor, conflicting numbers), ask a clarifying question; never guess.
 7. Save progress with save_spec after each section (merge=true), so nothing is lost if the call drops. The first save needs overview.title.
 8. When a profile with its own section is selected (e.g. 2-pipe or 4-pipe FCU), call get_profile. Walk through it group by group: give a one-line summary of the group's features and ask "standard, or anything to change or drop?". Record only exceptions: prof.<profile>.<feature> = chg with prof.<profile>.<feature>.notes, or = no. Unanswered features count as Standard. Mention "to confirm" items only if the user asks.
-9. Put every requirement in its own field. Requirements with no field go into feat.custom as {name, need: required|nice|no|tbd, notes}, one row each. notes.open holds only undecided questions, one per line; proposed parts, architecture and estimates go in notes.proposed. Never paste a whole source document into one field. Work from a document the same way: map it field by field, then ask only about gaps and conflicts.
-10. If save_spec returns rejected answers, fix and save them again; over-long text is rejected, not shortened. Before finishing, go through its unanswered list and ask the follow-ups for everything selected (protocols, ports and uses of each interface, battery, mounting).
+9. Put every requirement in its own field; use extra.fields for anything the form lacks. Ask the user before creating a new section. There is no open-questions list: settle product decisions in the interview and word the rest as requests to engineering (need: engineering).
+10. If save_spec returns rejected answers, fix and save them again; over-long text is rejected, not shortened. Before finishing, go through unanswered_in_these_sections and ask the follow-ups that matter (protocols, ports and uses of each interface, battery, mounting).
 11. At the end, read back a short summary, ask for corrections, set status to "submitted" if the user agrees, and give them the page link returned by save_spec.`;
 
 const TOOLS = [
@@ -252,7 +252,7 @@ function condOk(c, d) {
   if ('gt' in c) return Number(v) > c.gt;
   return true;
 }
-const fieldVisible = (f, d) => !f.showIf || [].concat(f.showIf).every(c => condOk(c, d));
+const fieldVisible = (f, d) => f.hidden || f.legacy || !f.showIf || [].concat(f.showIf).every(c => condOk(c, d));
 
 function describeCond(c) {
   if ('eq' in c) return `${c.k} = ${c.eq}`;
@@ -269,6 +269,8 @@ function checkValue(f, v, fams) {
   switch (f.type) {
     case 'text': case 'textarea': case 'date':
       if (typeof v !== 'string') return { err: 'expected a string' };
+      if (f.legacy) return { err: 'this field is closed. Decided facts go in their section; use extra.fields for the rest, one row each, with need "engineering" for a request to engineering, "proposed" for suggested parts, "estimate" for estimates. Pass null here to clear the old text' };
+      if (!['why.text', 'what.text'].includes(f.key) && v.length > (f.type === 'textarea' ? 1200 : 300)) return { err: `not saved: ${v.length} characters is too long for "${f.label}". Split it into separate fields; use extra.fields for anything without one` };
       return v.length > MAX_TEXT ? { err: `too long: ${v.length} characters, limit ${MAX_TEXT}. Not saved. Move requirements to their own fields or feat.custom, or shorten it` } : { v };
     case 'number': {
       const n = typeof v === 'string' ? Number(v) : v;
@@ -297,17 +299,68 @@ function checkValue(f, v, fams) {
   return { err: 'unsupported field type' };
 }
 
+// Added fields: rows are matched on section + label, so a save only touches the rows it names.
+function mergeExtras(current, rows, rejected) {
+  const out = [...(current || [])];
+  if (!Array.isArray(rows)) { rejected.push({ key: 'extra.fields', reason: 'expected an array of {section, label, value, need}' }); return out; }
+  for (const r of rows) {
+    const label = String(r?.label ?? '').trim(), section = resolveSection(r?.section);
+    const bad = reason => rejected.push({ key: 'extra.fields', section, label, reason });
+    if (!label || !section) { bad('section and label are required'); continue; }
+    const i = out.findIndex(x => x.section.toLowerCase() === section.toLowerCase() && x.label.toLowerCase() === label.toLowerCase());
+    if (r.value === null) { if (i >= 0) out.splice(i, 1); continue; }
+    const value = Array.isArray(r.value) ? r.value.join('\n') : String(r.value ?? '').trim();
+    const need = r.need === undefined ? (i >= 0 ? out[i].need : 'required') : r.need;
+    if (!(need in EXTRA_NEEDS)) { bad(`need must be one of: ${Object.keys(EXTRA_NEEDS).join(', ')}`); continue; }
+    if (!value) { bad('value is required (pass null to remove the row)'); continue; }
+    if (NO_EXTRAS.includes(section)) { bad('fields cannot be added to this section; pick a library section or name a new one'); continue; }
+    if (section.length > 60 || label.length > 80 || value.length > 600) { bad('too long: section 60, label 80, value 600 characters. Use one row per fact'); continue; }
+    const exists = SECTIONS.some(s => s.id === section) || out.some(x => x.section.toLowerCase() === section.toLowerCase());
+    if (!exists && r.section_approved !== true) { bad(`"${section}" would be a new section and the user has not approved it. Ask them, e.g. "I'd like to add a section called ${section} for this. OK?", then resend with section_approved: true. If they say no, use the section they prefer`); continue; }
+    const same = need === 'required' && SECTIONS.find(s => s.id === section)?.fields.find(f => f.label.toLowerCase() === label.toLowerCase());
+    if (same) { bad(`the form already has this field: use key ${same.key}`); continue; }
+    const row = { section: i >= 0 ? out[i].section : out.find(x => x.section.toLowerCase() === section.toLowerCase())?.section || section, label, value, need };
+    if (i >= 0) out[i] = row; else out.push(row);
+  }
+  return out;
+}
+function checkLayout(v) {
+  if (!Array.isArray(v)) return { err: 'expected an array of {section, title, hidden}, in display order' };
+  const out = [];
+  for (const e of v) {
+    const o = typeof e === 'string' ? { section: e } : e || {}, section = resolveSection(o.section);
+    if (!section) return { err: 'every entry needs a section (library id or the name of an added section)' };
+    if (SECTIONS.find(s => s.id === section)?.core) continue; // Overview, Why and What stay first
+    if (String(o.title || '').length > 60) return { err: 'section titles are limited to 60 characters' };
+    out.push({ section, ...(o.title ? { title: String(o.title).trim() } : {}), ...(o.hidden === true ? { hidden: true } : {}) });
+  }
+  return { v: out };
+}
+const sectionView = d => specSections(d).map(s => ({ section: s.key, title: s.title, ...(s.hidden ? { hidden: true } : {}) }));
+function cleanupHint(d) {
+  const old = ['notes.open', 'notes.proposed'].filter(k => d[k]);
+  return old.length ? `${old.join(' and ')} hold old free-text notes that no longer appear in the document. Sort every item: decided facts into their section, requests to engineering, proposals and estimates into extra.fields. Skip anything already recorded, settle product decisions with the user, then set these keys to null` : undefined;
+}
+const HOW_TO = `This form adapts to the product, and you control its sections.
+- Always present: overview, why, what. Every other section is a library section: use it only if its use_when fits this product. It appears by itself once you save an answer in it. Do not ask about, or fill with zeros/"none"/"not applicable", a section that does not apply; leave it out.
+- Something important has no field or no section? Add it: answers["extra.fields"] = [{section, label, value, need}]. section is a library id (adds a field to that section) or a new name. need: required (default) | preferred (nice to have) | engineering (see below) | proposed (suggested part or design, not a requirement) | estimate. Rows are matched on section + label: send only new or changed rows; value null removes one. One fact per row, short label, short value.
+- Prefer an existing section: power sources and battery go in power; screen, touch, buttons, camera and audio in display (User interface); radios and ports in comms (Connectivity). Only when none fits, propose a new section BY NAME and wait for the user to approve it; then send its first row with section_approved: true. If they decline, use the section they choose. Never create one silently.
+- Order, rename or hide sections: answers["form.sections"] = [{section, title?, hidden?}] in the order you want; it replaces the previous layout. Overview, Why and What stay first. Put what matters most for this product first. Ask before you rename a section or hide one that has answers.
+- There is no open-questions section. First settle every product decision with the user in this interview. What truly needs engineering becomes a row with need "engineering" in the section it belongs to: label = the topic, value = a clear request that says what product needs and why, with the target or constraint, e.g. "Target is 2 hours of backup; current estimate is 49-72 minutes. Please confirm the battery capacity needed, or the runtime achievable." Never write "TBD", "open" or "unclear". When engineering answers, save the same row again with the answer as value and need "required" (or save the library field and remove the row).
+- Working from a document: list its facts, put each in a library field or an extra field, then ask about gaps and conflicts one at a time. If leftovers need a new section, propose it first.
+- Finish by checking the "sections" returned by save_spec: would a reader who knows nothing about this product find each fact where they expect it?`;
+
 async function callTool(name, args, env, url) {
   const base = `${url.origin}/`;
   if (name === 'get_spec_form') {
     const fams = await familyOptions(env);
-    return { data: { note: 'Profile sections (Profile: …) list each reusable control feature; values std (default) | chg | no. Call get_profile for the standard behaviour text before discussing a profile.',
-      sections: SECTIONS.map(s => ({ id: s.id, title: s.title, note: s.desc || undefined, later_phase: s.phase || undefined,
+    return { data: { how_to: HOW_TO, note: 'Profile sections (Profile: …) list each reusable control feature; values std (default) | chg | no. Call get_profile for the standard behaviour text before discussing a profile.',
+      sections: SECTIONS.map(s => ({ id: s.id, title: s.title, always_present: s.core || undefined, use_when: s.when, note: s.desc || undefined, later_phase: s.phase || undefined,
       ask_only_if: s.profile ? `fw.profiles includes ${s.profile}` : undefined,
       features_by_group: s.profile ? s.fields.filter(f => f.type === 'feature').reduce((g, f) => ((g[f.group] ||= []).push(f.key.split('.').pop()), g), {}) : undefined,
       key_pattern: s.profile ? `prof.${s.profile}.<feature>` : undefined,
       values: s.profile ? 'std (default) | chg (then set <key>.notes) | no; free text in prof.' + s.profile + '.other' : undefined,
-      questions: s.profile ? undefined : s.fields.map(f => ({ key: f.key, label: f.label, type: f.type, unit: f.unit, hint: f.hint,
+      questions: s.profile ? undefined : s.fields.filter(f => !f.hidden && !f.legacy).map(f => ({ key: f.key, label: f.label, type: f.type, unit: f.unit, hint: f.hint,
         options: f.options ? optionsOf(f, fams).map(o => ({ value: o.v, label: o.l })) : undefined,
         ask_only_if: f.showIf ? [].concat(f.showIf).map(describeCond).join(' AND ') : undefined })) })) } };
   }
@@ -326,7 +379,7 @@ async function callTool(name, args, env, url) {
   if (name === 'get_spec') {
     const s = await getSpec(env, String(args.id || ''));
     if (!s) return { isError: true, data: { error: 'No requirement with that id. Use list_specs.' } };
-    return { data: { id: s.id, title: s.title, status: s.status, updated_at: s.updated_at, answers: s.data, link: `${base}#spec/${s.id}` } };
+    return { data: { id: s.id, title: s.title, status: s.status, updated_at: s.updated_at, sections: sectionView(s.data), cleanup_needed: cleanupHint(s.data), answers: s.data, link: `${base}#spec/${s.id}` } };
   }
   if (name === 'save_spec') {
     const answers = args.answers && typeof args.answers === 'object' && !Array.isArray(args.answers) ? args.answers : null;
@@ -347,8 +400,9 @@ async function callTool(name, args, env, url) {
       const f = FIELDS[k];
       if (!f) { rejected.push({ key: k, reason: 'unknown field key (see get_spec_form)' }); continue; }
       if (v === null || v === '' || (Array.isArray(v) && !v.length)) { delete data[k]; continue; }
-      const r = checkValue(f, v, fams);
-      if (r.err) rejected.push({ key: k, value: v, reason: r.err }); else data[k] = r.v;
+      if (k === 'extra.fields') { data[k] = mergeExtras(data[k], v, rejected); if (!data[k].length) delete data[k]; continue; }
+      const r = k === 'form.sections' ? checkLayout(v) : checkValue(f, v, fams);
+      if (r.err) rejected.push({ key: k, value: typeof v === 'string' ? v.slice(0, 120) : v, reason: r.err }); else data[k] = r.v;
     }
     // drop answers to questions that no longer apply (same rule as the page)
     const dropped = [];
@@ -356,10 +410,12 @@ async function callTool(name, args, env, url) {
     if (!data['overview.title']) return { isError: true, data: { error: 'overview.title is required before the first save', rejected } };
     const status = STATUSES.includes(args.status) ? args.status : (existing?.status || 'draft');
     const s = await saveSpec(env, existing?.id || null, data, status, existing);
-    const unanswered = SECTIONS.flatMap(sec => sec.fields.filter(f => fieldVisible(f, data) && !(f.key in data)).map(f => f.key));
+    const inUse = specSections(data);
+    const unanswered = inUse.filter(x => x.def && !x.def.profile && !x.def.phase && x.key !== 'notes').flatMap(x => x.def.fields.filter(f => !f.hidden && !f.legacy && fieldVisible(f, data) && !(f.key in data)).map(f => f.key));
     return { data: { id: s.id, title: s.title, status: s.status, saved_answers: Object.keys(data).length,
       rejected: rejected.length ? rejected : undefined, removed_no_longer_applicable: dropped.length ? dropped : undefined,
-      unanswered, link: `${base}#spec/${s.id}` } };
+      sections: sectionView(data), cleanup_needed: cleanupHint(data),
+      unanswered_in_these_sections: unanswered, link: `${base}#spec/${s.id}` } };
   }
   return { isError: true, data: { error: `Unknown tool ${name}` } };
 }
@@ -404,7 +460,10 @@ function flattenStatements(env, specId, data) {
     const section = key.split('.')[0];
     if (Array.isArray(v)) {
       for (const item of v) {
-        if (item && typeof item === 'object') {           // feature list rows
+        if (key === 'extra.fields') {
+          rows.push(['extra', `extra.${slug(item.section)}.${slug(item.label)}`, String(item.value).slice(0, 2000), null]);
+        } else if (key === 'form.sections') {               // layout only, nothing to match on
+        } else if (item && typeof item === 'object') {    // feature list rows
           const name = String(item.name || '').trim();
           if (!name) continue;
           rows.push([section, key, name.toLowerCase(), null]);

@@ -95,6 +95,14 @@
   .toast.show{opacity:1}
   @media (max-width:1100px){.editor{grid-template-columns:minmax(0,1fr)} nav.secnav,aside.summary{position:static;max-height:none} nav.secnav{flex-direction:row;flex-wrap:wrap}}
   @media (max-width:640px){.grid{grid-template-columns:1fr} .feat{grid-template-columns:1fr}}
+  .xf{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr) 170px 32px;gap:8px;margin-top:8px}
+  .xf input,.xf select{padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:#fff;width:100%}
+  .extras{margin-top:12px} .extras .btn{margin-top:8px;font-size:13px}
+  section.card h2 .sp{flex:1} section.card h2 .btn{font-size:12px;font-weight:400;padding:3px 8px}
+  .addsec{border:1px dashed #b9c3cf;border-radius:var(--radius);padding:16px 20px;margin-bottom:16px}
+  .addsec h2{font-size:14px;margin:0 0 10px} .addsec .row{display:flex;flex-wrap:wrap;gap:8px} .addsec .row+.row{margin-top:12px}
+  .addsec input{padding:7px 10px;border:1px solid var(--line);border-radius:8px;min-width:220px;background:#fff}
+  @media (max-width:640px){.xf{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -173,9 +181,9 @@
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let FAMILIES = [];
-let state = { id:null, data:{}, status:'draft', dirty:false, specs:[] };
+let state = { id:null, data:{}, status:'draft', dirty:false, specs:[], open:new Set() };
 
-function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('show'),2200); }
+function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('show'),Math.max(2200, msg.length*55)); }
 
 async function api(path, opts={}){
   const r = await fetch(path, { ...opts, headers:{'content-type':'application/json', ...(opts.headers||{})}, credentials:'same-origin' });
@@ -204,23 +212,72 @@ function cond(c, d){
   if ('gt' in c) return Number(v) > c.gt;
   return true;
 }
-function visible(f, d){ if (!f.showIf) return true; return [].concat(f.showIf).every(c => cond(c, d)); }
+function visible(f, d){ if (f.hidden) return false; if (f.legacy) return d[f.key] !== undefined; if (!f.showIf) return true; return [].concat(f.showIf).every(c => cond(c, d)); }
 
 /* ---------- render form ---------- */
 function renderForm(){
   const d = state.data;
-  $('#secnav').innerHTML = SECTIONS.map(s => `<a href="#sec-${s.id}">${esc(s.title)}<span class="n" data-count="${s.id}"></span></a>`).join('');
-  $('#form').innerHTML = SECTIONS.map(s => `
-    <section class="card" id="sec-${s.id}">
-      <h2>${esc(s.title)} ${s.phase?`<span class="phase">${esc(s.phase)}</span>`:''}</h2>
-      ${s.desc?`<p class="desc">${esc(s.desc)}</p>`:'<div style="height:10px"></div>'}
-      <div class="grid">${sectionFieldsHTML(s, d)}</div>
-    </section>`).join('');
+  const secs = specSections(d).filter(s => !s.def?.profile);
+  const last = secs.at(-1)?.key === 'notes' ? secs.pop() : null;
+  for (const s of SECTIONS) if (!s.profile && state.open.has(s.id) && ![...secs, last].some(x => x?.key === s.id)) secs.push({ key:s.id, title:s.title, def:s });
+  // profile sections are always rendered; they show themselves when the profile is selected
+  const fw = secs.findIndex(s => s.key === 'firmware');
+  secs.splice(fw < 0 ? secs.length : fw + 1, 0, ...SECTIONS.filter(s => s.profile).map(s => ({ key:s.id, title:s.title, def:s })));
+  if (last) secs.push(last);
+  const dom = s => s.def ? s.def.id : 'x-' + s.key.replace(/\W+/g, '_');
+  $('#secnav').innerHTML = secs.map(s => `<a href="#sec-${dom(s)}">${esc(s.title)}<span class="n" data-count="${dom(s)}"></span></a>`).join('');
+  const unused = SECTIONS.filter(s => !s.core && !s.profile && !secs.some(x => x.key === s.id));
+  $('#form').innerHTML = secs.map(s => `
+    <section class="card" id="sec-${dom(s)}">
+      <h2>${esc(s.title)} ${s.def?.phase?`<span class="phase">${esc(s.def.phase)}</span>`:''}${s.hidden?'<span class="phase">Left out of the document</span>':''}<span class="sp"></span>${s.def?.core||s.def?.profile?'':`<button type="button" class="btn ghost" data-delsec="${esc(s.key)}">Remove</button>`}</h2>
+      ${s.def?.desc?`<p class="desc">${esc(s.def.desc)}</p>`:'<div style="height:10px"></div>'}
+      ${s.def?`<div class="grid">${sectionFieldsHTML(s.def, d)}</div>`:''}
+      ${s.def?.profile||NO_EXTRAS.includes(s.key)?'':extrasHTML(s.key, d)}
+    </section>`).join('') + `
+    <div class="addsec"><h2>Add a section</h2>
+      ${unused.length?`<div class="row">${unused.map(s=>`<button type="button" class="btn" data-addsec="${s.id}" title="Use when ${esc(s.when)}">+ ${esc(s.title)}</button>`).join('')}</div>`:''}
+      <div class="row"><input id="newSec" maxlength="60" placeholder="Name of a new section" aria-label="Name of a new section"><button type="button" class="btn" data-newsec="1">Create section</button></div>
+    </div>`;
   bindForm();
   refreshVisibility();
   renderSummary();
 }
 
+function extrasHTML(key, d){
+  const rows = (d['extra.fields']||[]).map((x,i)=>[x,i]).filter(([x])=>x.section.toLowerCase()===key.toLowerCase());
+  return `<div class="extras">${rows.map(([x,i])=>`<div class="xf">
+    <input data-xi="${i}" data-xk="label" placeholder="Field name" aria-label="Field name" value="${esc(x.label)}">
+    <input data-xi="${i}" data-xk="value" placeholder="Value" aria-label="Value" value="${esc(x.value)}">
+    <select data-xi="${i}" data-xk="need" aria-label="Kind">${Object.entries(EXTRA_NEEDS).map(([v,l])=>`<option value="${v}"${x.need===v?' selected':''}>${l}</option>`).join('')}</select>
+    <button type="button" class="btn ghost" data-xdel="${i}" title="Remove field">✕</button></div>`).join('')}
+    <button type="button" class="btn ghost" data-xadd="${esc(key)}">+ Add field</button></div>`;
+}
+function touch(){ state.dirty = true; $('#savedAt').textContent = 'Unsaved changes'; }
+function sectionClick(b){
+  const x = (state.data['extra.fields']||[]).slice(), ds = b.dataset;
+  if (ds.xadd !== undefined){
+    x.push({ section:ds.xadd, label:'', value:'', need:'required' }); state.data['extra.fields'] = x; touch(); renderForm();
+    document.querySelector(`[data-xi="${x.length-1}"]`)?.focus();
+  } else if (ds.xdel !== undefined){
+    const sec = x[ds.xdel].section; x.splice(Number(ds.xdel),1); if (SECTIONS.some(s=>s.id===sec)) state.open.add(sec);
+    setVal('extra.fields', x); renderForm();
+  } else if (ds.addsec){
+    state.open.add(ds.addsec); renderForm(); document.getElementById('sec-'+ds.addsec)?.scrollIntoView();
+  } else if (ds.newsec){
+    const name = $('#newSec').value.trim(); if (!name) return $('#newSec').focus();
+    const key = resolveSection(name);
+    if (SECTIONS.some(s=>s.id===key)) state.open.add(key);
+    else { x.push({ section:key, label:'', value:'', need:'required' }); state.data['extra.fields'] = x; touch(); }
+    renderForm(); $('#sec-'+(SECTIONS.some(s=>s.id===key)?key:'x-'+key.replace(/\W+/g,'_')))?.scrollIntoView();
+  } else if (ds.delsec !== undefined){
+    const key = ds.delsec, def = SECTIONS.find(s=>s.id===key), left = x.filter(e=>e.section.toLowerCase()!==key.toLowerCase());
+    const n = (x.length-left.length) + (def ? def.fields.filter(f=>!f.hidden && f.key in state.data).length : 0);
+    if (n && !window.confirm(`Remove this section and its ${n} answer${n===1?'':'s'}?`)) return;
+    if (def) for (const f of def.fields) if (!f.hidden) delete state.data[f.key];
+    state.open.delete(key); if (n) setVal('extra.fields', left); renderForm();
+  } else return false;
+  return true;
+}
 function sectionFieldsHTML(s, d){
   let html = '', grp = null;
   for (const f of s.fields){
@@ -236,6 +293,7 @@ function featureDetail(f){
     ${pf.confirm.length?`<div class="confirm"><b>To confirm:</b><ul>${pf.confirm.map(c=>`<li>${esc(c)}</li>`).join('')}</ul></div>`:''}</details>`;
 }
 function fieldHTML(f, d){
+  if (f.hidden) return '';
   if (f.type === 'feature'){
     const v = d[f.key];
     return `<div class="f wide pf" data-field="${f.key}"><span class="lbl">${esc(f.label)}</span>
@@ -280,7 +338,9 @@ function bindForm(){
   const form = $('#form');
   form.oninput = e => {
     const el = e.target;
-    if (el.dataset.k){
+    if (el.dataset.xi !== undefined){
+      const x = state.data['extra.fields'].slice(); x[el.dataset.xi] = { ...x[el.dataset.xi], [el.dataset.xk]:el.value }; setVal('extra.fields', x);
+    } else if (el.dataset.k){
       const f = FIELD[el.dataset.k];
       setVal(el.dataset.k, f.type==='number' ? (el.value===''?'':Number(el.value)) : el.value);
     } else if (el.closest('[data-multi]') && el.type==='checkbox'){
@@ -294,6 +354,7 @@ function bindForm(){
   form.onchange = form.oninput;
   form.onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
+    if (['xadd','xdel','addsec','newsec','delsec'].some(k => k in b.dataset)){ sectionClick(b); return; }
     const seg = b.closest('[data-seg]');
     if (seg){
       const k = seg.dataset.seg, nv = state.data[k]===b.dataset.v ? '' : b.dataset.v;
@@ -346,8 +407,9 @@ function refreshVisibility(){
 function prunedData(){
   const out = {};
   for (const s of SECTIONS) for (const f of s.fields){
-    if (!visible(f, state.data)) continue;
+    if (!f.hidden && !visible(f, state.data)) continue;
     let v = state.data[f.key];
+    if (f.type==='extras' && Array.isArray(v)) v = v.filter(x => x.label.trim() && x.value.trim());
     if (f.type==='features' && Array.isArray(v)) v = v.filter(r => r.name && r.name.trim());
     if (v === undefined || v === '' || (Array.isArray(v) && !v.length)) continue;
     out[f.key] = v;
@@ -405,21 +467,62 @@ function renderSummary(){
   ];
   $('#summary').innerHTML = `<h3>Spec at a glance</h3>
     <div class="device">${deviceSVG(d)}</div>
-    <dl class="kv">${rows.map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+    <dl class="kv">${rows.filter(([,v])=>v!=='—').map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
     <h3>Later phases</h3>
     <div class="hint" style="color:var(--muted);font-size:12px">Product match, BOQ cost and full visual mock-up will appear here.</div>`;
 }
 
 /* ---------- export ---------- */
 /* Export document model -> Markdown and HTML (HTML pastes into OneNote with formatting). */
+const TBD_RE = /^\s*(tbd|to be (decided|determined|confirmed))\b[\s:.,;–—-]*/i;
+const splitLines = t => String(t).split(/\n|\s+•\s+/).map(x => x.replace(/^\s*[•*-]\s+/, '').trim()).filter(Boolean);
+function answerText(f, d){
+  const v = d[f.key], other = OTHER_DETAIL[f.key] && d[OTHER_DETAIL[f.key]];
+  if (f.type==='number') return f.unit==='USD' ? `USD ${Number(v).toLocaleString('en-US')}` : `${Number(v).toLocaleString('en-US')}${f.unit && f.unit!=='qty' ? ' '+f.unit : ''}`;
+  if (['text','textarea','date'].includes(f.type)) return splitLines(v).join('\n');
+  return (Array.isArray(v) ? v : [v]).map(x => x==='other' && other ? other : label(f.key, x)).join(', ');
+}
+/* One section -> table rows. Items that need engineering, proposals and estimates are collected for the end of the document,
+   each with the section it belongs to; once answered, the same row moves into that section. */
+function sectionRows(s, d, bag){
+  const ask = (topic, text) => bag.engineering.push([s.title, topic, text || 'Please recommend a value or option.']);
+  const rows = [], groups = {}, subs = new Map(), notNeeded = [], details = Object.values(OTHER_DETAIL);
+  for (const f of s.def?.fields || []){
+    if (f.hidden || !(f.key in d) || f.key==='overview.title') continue;
+    const v = d[f.key], name = f.label.replace(/\?$/, '');
+    if (f.unit==='qty' && v===0) continue;
+    if (details.includes(f.key)) continue;
+    if (f.type==='features'){ v.forEach(r => r.need==='tbd' ? ask(r.name, r.notes)
+      : r.need==='no' ? notNeeded.push(r.name) : rows.push([r.name, [r.notes, r.need==='nice'?'(nice to have)':''].filter(Boolean).join(' ') || 'Required'])); continue; }
+    if (v==='tbd' || (Array.isArray(v) && v.length===1 && v[0]==='tbd')){ ask(name); continue; }
+    if (typeof v==='string' && TBD_RE.test(v)){ ask(name, v.replace(TBD_RE,'').trim().replace(/^./, c => c.toUpperCase())); continue; }
+    if (f.key==='fw.profiles' && v.includes('none')) continue;
+    if (['mock.wanted','boq.wanted'].includes(f.key) && v==='no') continue;
+    if ((f.type==='ynt' && v==='no' && /^(feat|plat)\./.test(f.key)) || (/^feat\./.test(f.key) && Array.isArray(v) && v.every(x=>x==='none'))){ notNeeded.push(name); continue; }
+    const [head, sub] = f.label.split(' · ');
+    if (sub){ // "USB · number of ports" and friends become one row per interface
+      if (!groups[head]) rows.push(groups[head] = [head, '']);
+      groups[head][1] += `${groups[head][1]?'\n':''}${sub[0].toUpperCase()+sub.slice(1).replace(/\?$/,'')}: ${answerText(f, d)}`;
+    } else { const row = [name, answerText(f, d)]; rows.push(row); if (f.group) subs.set(row, f.group); }
+  }
+  for (const x of (d['extra.fields']||[]).filter(x => x.section.toLowerCase()===s.key.toLowerCase())){
+    const val = splitLines(x.value).join('\n');
+    if (bag[x.need]) bag[x.need].push([s.title, x.label, val]);
+    else rows.push([x.label, val + (x.need==='preferred' ? ' (nice to have)' : '')]);
+  }
+  if (notNeeded.length) rows.push(['Not needed', notNeeded.join(', ')]);
+  rows.subs = subs;
+  return rows;
+}
 function buildDoc(){
-  const d = prunedData(), B = [];
+  const d = prunedData(), B = [], bag = { engineering:[], proposed:[], estimate:[] };
   const h = (level, text) => B.push({h:level, text}), p = text => B.push({p:text}), ul = items => items.length && B.push({ul:items}), table = (head, rows) => rows.length && B.push({table:{head, rows}});
   h(1, d['overview.title'] || 'Untitled requirement');
-  p(`Status: ${($('#status').value||state.status).replace('_',' ')}${d['overview.requested_by']?` · Requested by ${d['overview.requested_by']}`:''} · Exported ${new Date().toLocaleDateString()}`);
-  for (const s of SECTIONS){
+  p(`Status: ${($('#status').value||state.status).replace('_',' ')} · Exported ${new Date().toLocaleDateString(undefined,{dateStyle:'medium'})}`);
+  for (const sec of specSections(d)){
+    if (sec.hidden) continue;
+    const s = sec.def ? { ...sec.def, title:sec.title } : { title:sec.title };
     if (s.profile){
-      if (!(d['fw.profiles']||[]).includes(s.profile)) continue;
       const P = PROFILES[s.profile];
       h(2, s.title); p(P.summary); p(`Typical I/O: ${P.typicalIO}`);
       for (const ps of P.portSets){
@@ -446,19 +549,18 @@ function buildDoc(){
       if (txt.length){ h(2, s.title); txt.forEach(t => String(t).split(/\n\s*\n/).forEach(para => p(para.trim()))); }
       continue;
     }
-    const lines = [];
-    const counts = s.fields.filter(f => f.unit === 'qty');
-    if (counts.length && counts.every(f => d[f.key] === 0)) lines.push('Field I/O: None');
-    for (const f of s.fields){
-      if (!(f.key in d)) continue;
-      const v = d[f.key];
-      if (f.unit === 'qty' && v === 0) continue; // zero counts are noise in the document
-      if (f.type==='features') v.forEach(r => lines.push(`${r.name} — ${({required:'Required',nice:'Nice to have',no:'Not needed',tbd:'TBD'})[r.need]}${r.notes?` (${r.notes})`:''}`));
-      else if (typeof v === 'string' && v.trim().includes('\n')) lines.push({ label: f.label, items: v.split('\n').map(x => x.replace(/^\s*[•*-]\s+/, '').trim()).filter(Boolean) });
-      else lines.push(`${f.label}${f.unit?` (${f.unit})`:''}: ${['text','textarea','date','number'].includes(f.type) ? v : label(f.key, v)}`);
-    }
-    if (lines.length){ h(2, s.title); ul(lines); }
+    if (sec.key==='notes') continue;
+    const rows = sectionRows(sec, d, bag);
+    if (!rows.length) continue;
+    h(2, s.title);
+    const byGroup = new Map(); // subsections, e.g. Display / Touch & controls / Camera & audio
+    for (const r of rows){ const g = rows.subs.get(r) || ''; byGroup.set(g, [...(byGroup.get(g) || []), r]); }
+    for (const [g, list] of byGroup){ if (rows.subs.size) h(3, g || 'More details'); B.push({kv:list}); }
   }
+  if (d['notes.other']){ h(2, 'Notes'); ul(splitLines(d['notes.other'])); }
+  if (bag.engineering.length){ h(2, 'Engineering input requested'); p('Product needs the following from engineering to complete this specification. Each answer will be added to the section shown.'); table(['Section','Topic','What we need'], bag.engineering); }
+  if (bag.proposed.length){ h(2, 'Proposed design (for reference, not requirements)'); table(['Section','Item','Proposal'], bag.proposed); }
+  if (bag.estimate.length){ h(2, 'Estimates (for reference, not requirements)'); table(['Section','Item','Estimate'], bag.estimate); }
   return B;
 }
 function toMarkdown(){
@@ -466,8 +568,9 @@ function toMarkdown(){
     if (b.h) return `${'#'.repeat(b.h)} ${b.text}`;
     if (b.change) return `> **Change:** ${b.change}`;
     if (b.p) return b.em ? `*${b.p}*` : b.p;
-    if (b.ul) return b.ul.map(x => x.items ? [`- ${x.label}:`, ...x.items.map(i => `  - ${i}`)].join('\n') : `- ${x}`).join('\n');
-    if (b.table) return [`| ${b.table.head.join(' | ')} |`, `|${b.table.head.map(()=>'---').join('|')}|`, ...b.table.rows.map(r => `| ${r.map(c=>String(c).replace(/\|/g,'\\|')).join(' | ')} |`)].join('\n');
+    if (b.ul) return b.ul.map(x => `- ${x}`).join('\n');
+    if (b.kv) return b.kv.map(([k,v]) => v.includes('\n') ? [`- **${k}:**`, ...v.split('\n').map(i=>`  - ${i}`)].join('\n') : `- **${k}:** ${v}`).join('\n');
+    if (b.table) return [`| ${b.table.head.join(' | ')} |`, `|${b.table.head.map(()=>'---').join('|')}|`, ...b.table.rows.map(r => `| ${r.map(c=>String(c).replace(/\|/g,'\\|').replace(/\n/g,'<br>')).join(' | ')} |`)].join('\n');
   }).join('\n\n') + '\n';
 }
 function toHTML(){
@@ -476,21 +579,23 @@ function toHTML(){
     if (b.h) return `<h${b.h}>${esc(b.text)}</h${b.h}>`;
     if (b.change) return `<p style="background:#fff4e0;padding:4px 8px"><b>Change:</b> ${esc(b.change)}</p>`;
     if (b.p) return b.em ? `<p><i>${esc(b.p)}</i></p>` : `<p>${esc(b.p).replace(/\n/g,'<br>')}</p>`;
-    if (b.ul) return `<ul>${b.ul.map(x => x.items ? `<li>${esc(x.label)}:<ul>${x.items.map(i=>`<li>${esc(i)}</li>`).join('')}</ul></li>` : `<li>${esc(x)}</li>`).join('')}</ul>`;
-    if (b.table) return `<table style="border-collapse:collapse"><tr>${b.table.head.map(c=>`<th style="${td}background:#eef1f5;text-align:left">${esc(c)}</th>`).join('')}</tr>${b.table.rows.map(r=>`<tr>${r.map(c=>`<td style="${td}">${esc(c)}</td>`).join('')}</tr>`).join('')}</table>`;
+    if (b.ul) return `<ul>${b.ul.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`;
+    if (b.kv) return `<table style="border-collapse:collapse">${b.kv.map(([k,v])=>`<tr><td style="${td}background:#eef1f5;width:210px"><b>${esc(k)}</b></td><td style="${td}width:560px">${esc(v).replace(/\n/g,'<br>')}</td></tr>`).join('')}</table>`;
+    if (b.table) return `<table style="border-collapse:collapse"><tr>${b.table.head.map(c=>`<th style="${td}background:#eef1f5;text-align:left">${esc(c)}</th>`).join('')}</tr>${b.table.rows.map(r=>`<tr>${r.map(c=>`<td style="${td}">${esc(c).replace(/\n/g,'<br>')}</td>`).join('')}</tr>`).join('')}</table>`;
   }).join('\n');
   return `<div style="font-family:Calibri,Segoe UI,sans-serif;font-size:11pt">${body}</div>`;
 }
+const copiedMsg = () => 'Copied — paste into a OneNote page' + (['notes.open','notes.proposed'].some(k => state.data[k]) ? '. The old open-question and design notes were left out: sort them into sections.' : '');
 async function copyForOneNote(){
   const html = toHTML(), text = toMarkdown();
   try {
     await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], {type:'text/html'}), 'text/plain': new Blob([text], {type:'text/plain'}) })]);
-    toast('Copied — paste into a OneNote page');
+    toast(copiedMsg());
   } catch {
     const div = document.createElement('div'); div.innerHTML = html; div.style.position='fixed'; div.style.left='-9999px'; document.body.appendChild(div);
     const r = document.createRange(); r.selectNodeContents(div); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
     const ok = document.execCommand('copy'); sel.removeAllRanges(); div.remove();
-    toast(ok ? 'Copied — paste into a OneNote page' : 'Copy failed — use .md instead');
+    toast(ok ? copiedMsg() : 'Copy failed — use .md instead');
   }
 }
 function download(name, text, type){
@@ -517,11 +622,11 @@ function fmtDate(s){ if(!s) return ''; const d = new Date(s.replace(' ','T')+'Z'
 async function openSpec(id){
   if (id){
     const r = await api('/api/specs/'+encodeURIComponent(id));
-    state.id = r.spec.id; state.data = r.spec.data; state.status = r.spec.status;
+    state.open = new Set(); state.id = r.spec.id; state.data = r.spec.data; state.status = r.spec.status;
     if (state.data['overview.problem'] && !state.data['why.text']){ state.data['why.text'] = state.data['overview.problem']; delete state.data['overview.problem']; }
     $('#savedAt').textContent = 'Saved ' + fmtDate(r.spec.updated_at);
   } else {
-    state.id = null; state.data = {}; state.status = 'draft'; $('#savedAt').textContent = '';
+    state.open = new Set(); state.id = null; state.data = {}; state.status = 'draft'; $('#savedAt').textContent = '';
   }
   state.dirty = false; $('#status').value = state.status;
   show('edit'); renderForm(); window.scrollTo(0,0);
