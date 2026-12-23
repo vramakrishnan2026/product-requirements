@@ -797,10 +797,14 @@ async function boot(){
     }
     FAMILIES = (await api('/api/families')).families;
     const m = location.hash.match(/^#spec\/(.+)$/);
-    if (m) await openSpec(decodeURIComponent(m[1]));
+    if (m) try { await openSpec(decodeURIComponent(m[1])); } catch(e){
+      if (e.message==='unauthorized') throw e;
+      history.replaceState(null,'','#'); await loadList(); // signed in, but this spec isn't shared with them (or is gone)
+      toast(e.message==='Not found' ? 'You’re signed in, but you don’t have access to that spec. Ask its owner or an admin to share it with you.' : e.message);
+    }
     else if (location.hash === '#new') await openSpec(null);
     else await loadList();
-  } catch(e){ if (e.message!=='unauthorized') toast(e.message); }
+  } catch(e){ if (e.message!=='unauthorized'){ if (ME) show('list'); toast(e.message); } }
 }
 boot();
 </script>
